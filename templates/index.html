@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CBAR — Voice Search System</title>
+  <meta name="description" content="Content-Based Audio Retrieval — Tìm kiếm giọng nói đàn ông bằng MFCC + ChromaDB" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════
+     TOPBAR
+══════════════════════════════════════════ -->
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 24 24" fill="none">
+        <circle cx="12" cy="12" r="11" fill="#1ed760"/>
+        <path d="M7 14.5c2.5-1 5.2-1.2 7.8-.4M6 11c3.3-1.2 6.8-1.4 10-.3M7.5 17.5c2-0.8 4.2-1 6.3-.4" stroke="#000" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-name">CBAR</span>
+      <span class="brand-sub">Voice Search</span>
+    </div>
+
+    <div id="db-status" class="db-pill loading">
+      <span class="db-dot"></span>
+      <span class="db-label">Đang kết nối...</span>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     DASHBOARD (2-column)
+══════════════════════════════════════════ -->
+<main class="dashboard">
+
+  <!-- ── CỘT TRÁI: Upload + Search ── -->
+  <aside class="panel panel-left">
+
+    <div class="panel-section">
+      <p class="section-eyebrow">Truy vấn âm thanh</p>
+      <h2 class="section-title">Tải file giọng nói</h2>
+    </div>
+
+    <!-- Drop Zone -->
+    <div id="drop-zone" class="drop-zone" tabindex="0" role="button"
+         aria-label="Kéo thả hoặc nhấn để chọn file âm thanh">
+      <div class="drop-inner">
+        <div class="drop-waveform" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <p class="drop-title">Kéo &amp; Thả file vào đây</p>
+        <p class="drop-hint">WAV · MP3 · M4A · OGG · FLAC</p>
+        <label class="btn-pill btn-outline" for="file-input">Chọn file</label>
+        <input id="file-input" type="file" accept=".wav,.mp3,.m4a,.ogg,.flac" />
+      </div>
+    </div>
+
+    <!-- File Preview -->
+    <div id="preview-box" class="preview-box hidden">
+      <div class="preview-row">
+        <div class="preview-thumb">🎵</div>
+        <div class="preview-meta">
+          <div id="preview-name" class="preview-name">file.wav</div>
+          <div id="preview-size" class="preview-size">— KB</div>
+        </div>
+        <button id="btn-remove" class="btn-icon-sm" title="Xóa">
+          <svg viewBox="0 0 16 16" fill="currentColor"><path d="M12 4L4 12M4 4l8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <audio id="query-audio" controls class="audio-ctrl"></audio>
+    </div>
+
+    <!-- Search Button -->
+    <button id="btn-search" class="btn-pill btn-green" disabled>
+      <svg class="btn-icon" viewBox="0 0 20 20" fill="currentColor">
+        <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd"/>
+      </svg>
+      TÌM KIẾM
+    </button>
+
+    <!-- DB info badge -->
+    <div class="db-info-row">
+      <span class="db-info-item"><span class="db-info-v" id="info-db">—</span> mẫu</span>
+      <span class="db-info-sep">·</span>
+      <span class="db-info-item">13 MFCC</span>
+      <span class="db-info-sep">·</span>
+      <span class="db-info-item">cửa sổ 5s</span>
+    </div>
+
+  </aside>
+
+  <!-- ── CỘT PHẢI: Results ── -->
+  <section class="panel panel-right">
+
+    <!-- ── Trạng thái idle ── -->
+    <div id="state-idle" class="state-panel">
+      <div class="idle-art" aria-hidden="true">
+        <svg viewBox="0 0 80 80" fill="none">
+          <circle cx="40" cy="40" r="39" stroke="#282828" stroke-width="2"/>
+          <circle cx="40" cy="40" r="25" stroke="#1ed760" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <circle cx="40" cy="40" r="8" fill="#1ed760" opacity="0.2"/>
+          <circle cx="40" cy="40" r="3" fill="#1ed760"/>
+        </svg>
+      </div>
+      <p class="idle-title">Chưa có kết quả</p>
+      <p class="idle-sub">Tải file âm thanh và nhấn Tìm kiếm để xem kết quả Top-5 tại đây.</p>
+    </div>
+
+    <!-- ── Trạng thái loading ── -->
+    <div id="state-loading" class="state-panel hidden">
+      <div class="loader-ring"></div>
+      <p id="load-msg" class="load-msg">Đang xử lý...</p>
+      <div class="load-steps">
+        <div id="ls-1" class="ls-item">⏳ Trích xuất MFCC từ query...</div>
+        <div id="ls-2" class="ls-item">⏳ Áp dụng Sliding Window...</div>
+        <div id="ls-3" class="ls-item">⏳ Quét ChromaDB...</div>
+        <div id="ls-4" class="ls-item">⏳ Xếp hạng Top-5...</div>
+      </div>
+    </div>
+
+    <!-- ── Kết quả ── -->
+    <div id="state-results" class="hidden">
+
+      <!-- Stats row -->
+      <div class="result-stats">
+        <div class="r-stat">
+          <span class="r-stat-v" id="r-time">—</span>
+          <span class="r-stat-l">ms</span>
+        </div>
+        <div class="r-stat-sep"></div>
+        <div class="r-stat">
+          <span class="r-stat-v" id="r-chunks">—</span>
+          <span class="r-stat-l">chunks</span>
+        </div>
+        <div class="r-stat-sep"></div>
+        <div class="r-stat">
+          <span class="r-stat-v">Top 5</span>
+          <span class="r-stat-l">kết quả</span>
+        </div>
+      </div>
+
+      <!-- Query features -->
+      <div class="feat-card">
+        <div class="feat-card-header">
+          <span class="feat-card-title">ĐẶC TRƯNG FILE TRUY VẤN</span>
+        </div>
+        <div class="feat-grid">
+          <div class="feat-item">
+            <div class="feat-label">Pitch (F0)</div>
+            <div class="feat-val" id="f-pitch">—</div>
+            <div class="feat-unit">Hz</div>
+          </div>
+          <div class="feat-item">
+            <div class="feat-label">ZCR</div>
+            <div class="feat-val" id="f-zcr">—</div>
+            <div class="feat-unit">zero-cross rate</div>
+          </div>
+          <div class="feat-item">
+            <div class="feat-label">Centroid</div>
+            <div class="feat-val" id="f-centroid">—</div>
+            <div class="feat-unit">Hz</div>
+          </div>
+          <div class="feat-item">
+            <div class="feat-label">Bandwidth</div>
+            <div class="feat-val" id="f-bandwidth">—</div>
+            <div class="feat-unit">Hz</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Results table -->
+      <div class="table-header">
+        <span class="table-title">KẾT QUẢ TOP-5</span>
+      </div>
+      <div class="table-wrap">
+        <table class="r-table" id="results-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>File</th>
+              <th>Speaker</th>
+              <th>Phương ngữ</th>
+              <th>Similarity</th>
+              <th>Pitch (Hz)</th>
+              <th>ZCR</th>
+              <th>ZCR Δ</th>
+              <th>Centroid (Hz)</th>
+              <th>Bandwidth (Hz)</th>
+              <th>▶</th>
+            </tr>
+          </thead>
+          <tbody id="results-tbody"></tbody>
+        </table>
+      </div>
+
+    </div>
+
+    <!-- ── Lỗi ── -->
+    <div id="state-error" class="state-panel hidden">
+      <div class="err-icon">⚠</div>
+      <p id="err-msg" class="err-msg">Đã xảy ra lỗi.</p>
+      <button id="btn-retry" class="btn-pill btn-outline">Thử lại</button>
+    </div>
+
+  </section>
+
+</main>
+
+<!-- ══════════════════════════════════════════
+     FOOTER
+══════════════════════════════════════════ -->
+<footer class="footer">
+  <span>CBAR v1.0 &mdash; Hệ CSDL Đa Phương Tiện</span>
+  <span class="footer-sep">·</span>
+  <span>ChromaDB · MFCC · Cosine Similarity</span>
+</footer>
+
+<script src="/static/script.js"></script>
+</body>
+</html>
