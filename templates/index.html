@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CBAR — Voice Search System</title>
-  <meta name="description" content="Content-Based Audio Retrieval — Tìm kiếm giọng nói đàn ông bằng MFCC + ChromaDB" />
+  <meta name="description" content="Content-Based Audio Retrieval — Tìm kiếm giọng nói đàn ông bằng Custom Vector 26D (Spectral + Pitch + ZCR) + ChromaDB" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
@@ -21,13 +21,8 @@
         <circle cx="12" cy="12" r="11" fill="#1ed760"/>
         <path d="M7 14.5c2.5-1 5.2-1.2 7.8-.4M6 11c3.3-1.2 6.8-1.4 10-.3M7.5 17.5c2-0.8 4.2-1 6.3-.4" stroke="#000" stroke-width="1.8" stroke-linecap="round"/>
       </svg>
-      <span class="brand-name">CBAR</span>
+      <span class="brand-name">Hệ CSDL Đa Phương Tiện</span>
       <span class="brand-sub">Voice Search</span>
-    </div>
-
-    <div id="db-status" class="db-pill loading">
-      <span class="db-dot"></span>
-      <span class="db-label">Đang kết nối...</span>
     </div>
   </div>
 </div>
@@ -77,20 +72,8 @@
 
     <!-- Search Button -->
     <button id="btn-search" class="btn-pill btn-green" disabled>
-      <svg class="btn-icon" viewBox="0 0 20 20" fill="currentColor">
-        <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd"/>
-      </svg>
       TÌM KIẾM
     </button>
-
-    <!-- DB info badge -->
-    <div class="db-info-row">
-      <span class="db-info-item"><span class="db-info-v" id="info-db">—</span> mẫu</span>
-      <span class="db-info-sep">·</span>
-      <span class="db-info-item">13 MFCC</span>
-      <span class="db-info-sep">·</span>
-      <span class="db-info-item">cửa sổ 5s</span>
-    </div>
 
   </aside>
 
@@ -116,9 +99,9 @@
       <div class="loader-ring"></div>
       <p id="load-msg" class="load-msg">Đang xử lý...</p>
       <div class="load-steps">
-        <div id="ls-1" class="ls-item">⏳ Trích xuất MFCC từ query...</div>
-        <div id="ls-2" class="ls-item">⏳ Áp dụng Sliding Window...</div>
-        <div id="ls-3" class="ls-item">⏳ Quét ChromaDB...</div>
+        <div id="ls-1" class="ls-item">⏳ Trích xuất Custom Vector 26D...</div>
+        <div id="ls-2" class="ls-item">⏳ Chuẩn hóa Min-Max + Trọng số...</div>
+        <div id="ls-3" class="ls-item">⏳ Quét ChromaDB (Cosine)...</div>
         <div id="ls-4" class="ls-item">⏳ Xếp hạng Top-5...</div>
       </div>
     </div>
@@ -181,16 +164,18 @@
         <table class="r-table" id="results-table">
           <thead>
             <tr>
-              <th>#</th>
+              <th>TT</th>
               <th>File</th>
               <th>Speaker</th>
               <th>Phương ngữ</th>
               <th>Similarity</th>
               <th>Pitch (Hz)</th>
-              <th>ZCR</th>
-              <th>ZCR Δ</th>
+              <th title="Chênh lệch Pitch so với query">Pitch Δ</th>
               <th>Centroid (Hz)</th>
-              <th>Bandwidth (Hz)</th>
+              <th title="Chênh lệch Centroid so với query">Centroid Δ</th>
+              <th>ZCR</th>
+              <th title="Chênh lệch ZCR so với query">ZCR Δ</th>
+              <th>Bw (Hz)</th>
               <th>▶</th>
             </tr>
           </thead>
@@ -217,7 +202,7 @@
 <footer class="footer">
   <span>CBAR v1.0 &mdash; Hệ CSDL Đa Phương Tiện</span>
   <span class="footer-sep">·</span>
-  <span>ChromaDB · MFCC · Cosine Similarity</span>
+  <span>ChromaDB · Custom Vector 26D · Cosine Similarity</span>
 </footer>
 
 <script src="/static/script.js"></script>

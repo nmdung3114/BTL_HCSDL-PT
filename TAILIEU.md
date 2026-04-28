@@ -81,33 +81,34 @@ Dùng librosa.load(file_path, sr=16000) để tự động hạ tần số lấy
 Dùng numpy xử lý độ dài: Ép cắt/bù về chính xác 5.0 giây. (Thuật toán: Nếu ngắn hơn 5s thì bù khoảng lặng Zero-padding về cuối, dài hơn 5s thì cắt bỏ phần thừa).
 Dùng thư viện soundfile (import soundfile as sf) để chuyển đổi và lưu xuất file từ chuẩn .mp3 sang chuẩn .wav, kênh Mono.
 Giai đoạn 2: Trích xuất Đặc trưng (Feature Extraction MVP)
-Mục tiêu: Chuyển đổi 500 file âm thanh 5 giây thành các con số toán học đặc trưng, phân tách rõ ràng giữa "Dữ liệu Tìm kiếm" và "Dữ liệu Chứng minh".
-Phải làm (MVP): Viết 1 hàm Python duy nhất (extract_advanced_features) sử dụng librosa để trích xuất 5 thông số:
-Nhóm 1: Vector cốt lõi (Để tìm kiếm)
-MFCC (13 chiều): Tính toán và ép (np.mean) thành mảng Vector 13 con số. Đây là "vân tay vòm họng", mang tính quyết định để đo khoảng cách giọng nói.
-Pitch (F0): Dùng để xác thực đầu vào (Validate) và làm bộ lọc cứng (Filter) trong DB để đảm bảo 100% dữ liệu xử lý là giọng nam. (Vẫn lưu trong metadatas của CSDL).
-Nhóm 2: Siêu dữ liệu học thuật (Để phân loại và chứng minh kết quả)
-ZCR: Đánh giá độ nhám/khàn của giọng.
-Spectral Centroid: Xác định "độ sáng/trầm" của âm sắc.
-Spectral Bandwidth: Đánh giá độ dầy/mỏng của giọng nói.
-Giai đoạn 3: Xây dựng CSDL (Database MVP)
-Mục tiêu: Lưu trữ Vector và Siêu dữ liệu một cách thông minh, gọn nhẹ, sẵn sàng cho tốc độ truy vấn $O(\log N)$.
-Phải làm (MVP):
-Cài đặt ChromaDB (pip install chromadb).
-Viết 1 vòng lặp Python duyệt qua 500 file ở Giai đoạn 2, nạp trực tiếp vào ChromaDB với cấu trúc 3 phần rõ ràng:
-ids: Đặt tên ID duy nhất (VD: "male_north_001").
-embeddings: CHỈ nhét mảng Vector MFCC 13 chiều vào đây để ChromaDB tối ưu thuật toán không gian.
-metadatas: Nhét toàn bộ thông tin nhận diện và các đặc trưng học thuật vào đây. VD: {"speaker_id": "SPK_045" ,"file_name": "Male_north_001.wav", "dialect": "north", "pitch": 125.4, "zcr": 0.04, "centroid": 1500, "bandwidth": 1800}
+Mục tiêu: Chuyển đổi 500 file âm thanh gốc thành các con số toán học đặc trưng vật lý biểu diễn chính xác cấu tạo thanh quản, loại bỏ hoàn toàn hệ số MFCC mặc định để khẳng định hiểu biết sâu sắc về âm thanh học. Vector sinh ra là Vector Custom 26 chiều chứa các cặp thông số cốt lõi (Gồm bộ đôi Mean thể hiện Giá trị trung bình và Std thể hiện thói quen biến thiên):
+- Spectral Contrast (Mean & Std của 7 dải, 14 chiều): Bản đồ biên độ tần số, phản ánh chính xác cấu trúc hình học của vòm miệng và thanh quản. Đây là đặc điểm "độc bản", khó thay đổi nhất của mỗi người.
+- Pitch/F0 (Mean & Std, 2 chiều): Tần số cơ bản của dây thanh quản. Giọng nam sẽ dao động ở tần số thấp (85-180Hz), giữ vai trò như căn cước nền tảng.
+- Timbre - Âm sắc (6 chiều): Gồm Spectral Centroid (Trọng tâm phân bố năng lượng - độ "sáng/trầm"), Spectral Bandwidth (Độ dang rộng - sự "dày/mỏng" của phổ), Spectral Rolloff (Sự tập trung năng lượng phía dưới). Giúp củng cố sắc thái giọng trong các điều kiện thu âm khác nhau.
+- Zero Crossing Rate - ZCR (Mean & Std, 2 chiều): Đo mật độ cắt điểm 0, phản ánh thói quen đẩy hơi mạnh gây ra các âm gió, âm ma sát khi nói (như "s", "x"...).
+- RMS Energy (Mean & Std, 2 chiều): Thể hiện cường độ, lực nhấn phát âm. Giá trị này biến thiên mạnh theo vị trí thu âm/micro.
+
+Giai đoạn 3: Phân tích Dải, Chuẩn hóa và Đánh Trọng số cho CSDL (Vector Normalization & Weighting)
+Mục tiêu: Cấu trúc lại cơ sở dữ liệu để loại bỏ tử huyệt "Chênh lệch thang đo" (Scale Disparity) gây ra sai số cho thuật toán đo khoảng cách hình học, đồng thời tích cực đánh trọng số độ quan trọng cho các đặc tính.
+Quy trình thực thi xây CSDL:
+1. Trích xuất đặc trưng thô: Duyệt 500 file Audio, trích ra 500 Vector thô 26D.
+2. Thiết lập cấu hình chuẩn hóa (Scaler Config): Soi lại toàn bộ mảng dữ liệu để tìm ra các giá trị Cực Đại (Max) và Cực Tiểu (Min) của từng chiều. Lưu cấu hình đại số này ra file `scaler_config.json` để đồng bộ phục vụ giải mã Query ở Giai đoạn 4.
+3. Chuẩn hóa Min-Max: Áp dụng phương trình `(Giá trị - Min) / (Max - Min)` để đưa kích thước mọi giá trị thô về thang đo phổ quát `0.0 - 1.0`. Nhờ vậy, Spectral Centroid 2000Hz không còn khả năng đè bẹp thông số ZCR siêu nhỏ 0.05.
+4. Feature Weighting (Đánh Trọng Số): Áp định sự quan trọng bằng việc nhân Vector với ma trận trọng lượng sau:
+   + Spectral Contrast (x1.2): Trọng điểm nhận diện cốt lõi vòm họng. (Thưởng trọng số)
+   + Pitch (x1.0): Tiêu chuẩn căn cước cố định. (Giữ mức chuẩn)
+   + Vùng Âm sắc (Centroid, Bandwidth, Rolloff) (x0.8): Phân biệt tốt nhưng hay bị ảnh hưởng bởi môi trường thu -> Giảm nhẹ sức nặng.
+   + ZCR (x0.5): Mang nhiều yếu tố phát âm từ vựng.
+   + RMS Energy (x0.1): Chịu ảnh hưởng hoàn toàn từ khoảng cách độ to thu âm -> Triệt tiêu trọng lượng để tránh nhiễu Cosine Similarity.
+5. Nạp Database ChromaDB: Mỗi bản ghi gồm ID, Mảng Vector 26D (đã Min-Max và Weight) vào trường "embeddings", và Dữ liệu chỉ số gốc chưa qua xử lý vào trường "metadatas" để cho Mắt người đánh giá.
+
 Giai đoạn 4: Động cơ Tìm kiếm Thông minh (Search Engine MVP)
-Mục tiêu: Xử lý file truy vấn (Query) thực tế có độ dài bất kỳ, quét CSDL mà không làm vỡ đặc trưng âm thanh.
-Phải làm (MVP):
-Viết hàm process_query(file_test) áp dụng kỹ thuật Cửa sổ trượt chồng lấp (Overlapping Sliding Window):
-Thiết lập: Cửa sổ 5s, Bước trượt 2s.
-Nếu file < 5s: Tự động bù khoảng lặng (Zero-pad) thành 5s $\rightarrow$ Sinh ra 1 Vector.
-Nếu file > 5s (VD: 14s): Trượt lấy các chunk (0-5, 2-7, 4-9...), kết hợp cơ chế "Vét máng" đoạn 5 giây cuối cùng $\rightarrow$ Sinh ra nhiều Vectors chồng lấp.
-Mang TOÀN BỘ mảng Vectors đó ném vào hàm collection.query() của ChromaDB trong cùng một lượt truy vấn.
-Viết thuật toán gộp nhóm, loại bỏ các file bị trùng lặp.
-Hiển thị: In ra màn hình Top 5 file gốc giống nhất kèm điểm số Cosine Similarity. Đặc biệt, in kèm các giá trị ZCR, Centroid để đối chiếu bằng mắt thường sự tương đồng về đặc tính vật lý giữa file truy vấn và file kết quả.
+Mục tiêu: Xử lý file truy vấn (Query) thực tế độ dài bất kỳ, quét CSDL nhanh chuẩn và không làm vỡ đặc thù tính toán CBAR.
+Quy trình thực hiện:
+1. Áp dụng kỹ thuật Cửa sổ trượt chồng lấp (Overlapping Sliding Window): Cửa sổ 5s, Bước trượt 2s cho file truy vấn linh hoạt.
+2. Căn chỉnh Vector Khách: Khui file `scaler_config.json` nạp lại cấu hình không gian tỉ lệ, áp dụng y đúc phương trình Min-Max và Hệ số Weight lên các vùng Vector trích xuất của khách. Bắt buộc để đồng nhất với không gian Vector DB.
+3. Thực thi Không Gian: Mang mảng Vector chuẩn hóa bắn thẳng vào lệnh thu hồi ChromaDB. Hệ thống tự so góc độ Cosine nhắm trực tiếp vào những đặc tính lõi cao (Contrast, Pitch) mà không bị nhiễu.
+4. Top 5 Kết quả: Gộp điểm đánh bật trùng lặp. Đưa Top 5 Kết quả ra màn hình kèm 100% dữ liệu Metadata tự nhiên nguyên con cho hội đồng đối chiếu!
 
 Giai đoạn 5: Demo & Đánh giá (Phiên bản Web App MVP) 
 Mục tiêu: Trình diễn hệ thống như một sản phẩm thương mại thực tế với giao diện Web trực quan, thân thiện, gây ấn tượng mạnh với Hội đồng.
@@ -127,5 +128,3 @@ Chuyển file đó cho động cơ Giai đoạn 4 (process_query) để cắt ch
 3. Phần Giải trình & Đánh giá (Dành cho Báo cáo):
 Minh chứng vật lý: Mở thư mục project, bật DB Browser for SQLite, chụp ảnh màn hình bảng metadata của file chroma.sqlite3 để chứng minh DB đang chạy thật ngầm bên dưới Backend.
 Chỉ số hiệu năng: Gắn thêm một đồng hồ bấm giờ (Timer) ngay trên giao diện HTML: Hiển thị dòng chữ màu xanh lá "Thời gian truy vấn: 45ms". Đây là chi tiết nhỏ nhưng "sát thương" cực cao để chứng minh tính hiệu quả của thuật toán Vector Indexing.
-
-

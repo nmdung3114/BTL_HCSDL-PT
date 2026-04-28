@@ -22,9 +22,6 @@ const loadMsg      = document.getElementById('load-msg');
 const errMsg       = document.getElementById('err-msg');
 const resultsTbody = document.getElementById('results-tbody');
 
-// DB status
-const dbPill  = document.getElementById('db-status');
-const infoDb  = document.getElementById('info-db');
 
 // Loading step elements
 const lsItems = [
@@ -37,25 +34,6 @@ const lsItems = [
 let selectedFile = null;
 let stepTimers   = [];
 
-// ── DATABASE STATUS ──────────────────────────────────────────
-async function checkStatus() {
-  try {
-    const res  = await fetch('/api/status');
-    const data = await res.json();
-    if (data.ok) {
-      dbPill.className = 'db-pill ready';
-      dbPill.querySelector('.db-label').textContent = `CSDL sẵn sàng · ${data.count} mẫu`;
-      infoDb.textContent = data.count;
-    } else {
-      dbPill.className = 'db-pill error';
-      dbPill.querySelector('.db-label').textContent = 'CSDL chưa sẵn sàng';
-    }
-  } catch {
-    dbPill.className = 'db-pill error';
-    dbPill.querySelector('.db-label').textContent = 'Không kết nối Backend';
-  }
-}
-checkStatus();
 
 // ── HELPERS ──────────────────────────────────────────────────
 function fmtBytes(b) {
@@ -133,9 +111,9 @@ btnRemove.addEventListener('click', clearFile);
 
 // ── LOADING STEPS ─────────────────────────────────────────────
 const STEP_LABELS = [
-  '⚙️ Đang trích xuất MFCC...',
-  '🪟 Đang áp dụng Sliding Window...',
-  '🔎 Đang quét ChromaDB...',
+  '⚙️ Đang trích xuất Custom Vector 26D...',
+  '⚖️ Đang chuẩn hóa Min-Max + Trọng số...',
+  '🔎 Đang quét ChromaDB (Cosine Similarity)...',
   '📊 Đang xếp hạng Top-5...',
 ];
 
@@ -161,7 +139,33 @@ function animateSteps() {
 
 // ── RENDER RESULTS ────────────────────────────────────────────
 function renderResults(data) {
-  const { query_meta: qm, results, elapsed_ms, num_chunks } = data;
+  const { query_meta: qm, results, elapsed_ms, num_chunks, gender_warning } = data;
+
+  // ── Gender warning banner ─────────────────────────
+  let warnBanner = document.getElementById('gender-warning-banner');
+  if (!warnBanner) {
+    warnBanner = document.createElement('div');
+    warnBanner.id = 'gender-warning-banner';
+    warnBanner.style.cssText = [
+      'background:rgba(255,180,0,0.12)',
+      'border:1.5px solid rgba(255,180,0,0.6)',
+      'border-radius:10px',
+      'color:#ffc844',
+      'font-size:0.85rem',
+      'font-weight:600',
+      'line-height:1.5',
+      'padding:10px 16px',
+      'margin-bottom:16px',
+      'display:none',
+    ].join(';');
+    stateResults.insertBefore(warnBanner, stateResults.firstChild);
+  }
+  if (gender_warning) {
+    warnBanner.textContent = '\u26A0\uFE0F  ' + gender_warning;
+    warnBanner.style.display = 'block';
+  } else {
+    warnBanner.style.display = 'none';
+  }
 
   // Stats
   document.getElementById('r-time').textContent   = elapsed_ms;
@@ -176,21 +180,18 @@ function renderResults(data) {
   // Table
   resultsTbody.innerHTML = '';
   results.forEach(r => {
-    const pct      = (r.similarity * 100).toFixed(1);
-    const zcrDelta = Math.abs(r.zcr_mean - qm.zcr);
-    const dClass   = deltaClass(zcrDelta, 0.005, 0.015);
-    const audioSrc = `/api/audio/${encodeURIComponent(r.file_name)}`;
+    const pct        = (r.similarity * 100).toFixed(1);
+    const pitchDelta = Math.abs((r.pitch_mean || 0) - qm.pitch);
+    const centDelta  = Math.abs(r.centroid_mean - qm.centroid);
+    const zcrDelta   = Math.abs(r.zcr_mean - qm.zcr);
+    const audioSrc   = `/api/audio/${encodeURIComponent(r.file_name)}`;
+    const audioId    = `audio-row-${r.rank}`;
 
-    const audioId = `audio-row-${r.rank}`;
     const tr = document.createElement('tr');
     tr.dataset.rank = r.rank;
     tr.innerHTML = `
-      <td>
-        <span class="td-rank">${r.rank}</span>
-      </td>
-      <td>
-        <div class="td-file" title="${r.file_name}">${r.file_name}</div>
-      </td>
+      <td><span class="td-rank">${r.rank}</span></td>
+      <td><div class="td-file" title="${r.file_name}">${r.file_name}</div></td>
       <td style="color:var(--text-silver);font-weight:600">${r.speaker || '—'}</td>
       <td><span class="td-dialect">${dialectLabel(r.dialect)}</span></td>
       <td class="td-sim">
@@ -201,11 +202,27 @@ function renderResults(data) {
           </div>
         </div>
       </td>
-      <td style="color:var(--text-silver);font-variant-numeric:tabular-nums">${r.pitch_mean > 0 ? r.pitch_mean.toFixed(0) : 'N/A'}</td>
-      <td style="color:var(--text-silver);font-variant-numeric:tabular-nums">${r.zcr_mean.toFixed(4)}</td>
-      <td class="td-delta ${dClass}">${zcrDelta.toFixed(4)}</td>
-      <td style="color:var(--text-silver);font-variant-numeric:tabular-nums">${r.centroid_mean.toFixed(0)}</td>
-      <td style="color:var(--text-silver);font-variant-numeric:tabular-nums">${r.bandwidth_mean.toFixed(0)}</td>
+      <td style="color:var(--text-silver);font-variant-numeric:tabular-nums">
+        ${r.pitch_mean > 0 ? r.pitch_mean.toFixed(0) : 'N/A'}
+      </td>
+      <td class="td-delta ${deltaClass(pitchDelta, 10, 25)}" title="Chênh lệch Pitch so với query">
+        ${r.pitch_mean > 0 ? '±' + pitchDelta.toFixed(0) + ' Hz' : '—'}
+      </td>
+      <td style="color:var(--text-silver);font-variant-numeric:tabular-nums">
+        ${r.centroid_mean.toFixed(0)}
+      </td>
+      <td class="td-delta ${deltaClass(centDelta, 100, 300)}" title="Chênh lệch Centroid so với query">
+        ±${centDelta.toFixed(0)} Hz
+      </td>
+      <td style="color:var(--text-silver);font-variant-numeric:tabular-nums">
+        ${r.zcr_mean.toFixed(4)}
+      </td>
+      <td class="td-delta ${deltaClass(zcrDelta, 0.005, 0.015)}" title="Chênh lệch ZCR so với query">
+        ${zcrDelta.toFixed(4)}
+      </td>
+      <td style="color:var(--text-silver);font-variant-numeric:tabular-nums">
+        ${r.bandwidth_mean.toFixed(0)}
+      </td>
       <td>
         <button class="btn-play" data-src="${audioSrc}" data-id="${audioId}" title="Nghe">
           <svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 2l10 6-10 6V2z"/></svg>
